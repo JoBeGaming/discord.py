@@ -953,7 +953,13 @@ class BotBase(GroupMixin[None]):
                 if _is_submodule(name, module):
                     del sys.modules[module]
 
-    async def _load_from_module_spec(self, spec: importlib.machinery.ModuleSpec, key: str, default_setup: Callable[[BotT], None] | None = None) -> None:
+    async def _load_from_module_spec(
+        self,
+        spec: importlib.machinery.ModuleSpec,
+        key: str,
+        default_setup: Callable[[BotT], None] | None = None,
+        setup_name: str = "setup"
+    ) -> None:
         # precondition: key not in self.__extensions
         lib = importlib.util.module_from_spec(spec)
         sys.modules[key] = lib
@@ -965,13 +971,13 @@ class BotBase(GroupMixin[None]):
 
         try:
             if default_setup is not None:
-                setup = getattr(lib, 'setup', default_setup)
+                setup = getattr(lib, setup_name, default_setup)
             else:
-                setup = getattr(lib, 'setup')
+                setup = getattr(lib, setup_name)
 
         except AttributeError:
             del sys.modules[key]
-            raise errors.NoEntryPointError(key)
+            raise errors.NoEntryPointError(key, setup_name)
 
         try:
             await setup(self)
@@ -989,7 +995,14 @@ class BotBase(GroupMixin[None]):
         except ImportError:
             raise errors.ExtensionNotFound(name)
 
-    async def load_extension(self, name: str, *, package: Optional[str] = None, default_setup: Callable[[BotT], None] | None = None) -> None:
+    async def load_extension(
+        self,
+        name: str,
+        *,
+        package: Optional[str] = None,
+        default_setup: Callable[[BotT], None] | None = None,
+        setup_name: str = "setup"
+    ) -> None:
         """|coro|
 
         Loads an extension.
@@ -1018,11 +1031,15 @@ class BotBase(GroupMixin[None]):
 
             .. versionadded:: 1.7
         default_setup: Optional[Callable[[BotT], None]]
-            If no ```setup`` coroutine is found within the module, this will be
+            If no ``setup`` coroutine is found within the module, this will be
             used instead, unless no function was given.
             Defaults to ``None``.
 
-            .. versionadded:: 2.8.0
+            .. versionadded:: 3.0.0
+        setup_name: :class:`str`
+            Name of the setup coroutine. Defaults to ``setup``.
+
+            .. versionadded:: 3.0.0
 
         Raises
         --------
@@ -1046,7 +1063,7 @@ class BotBase(GroupMixin[None]):
         if spec is None:
             raise errors.ExtensionNotFound(name)
 
-        await self._load_from_module_spec(spec, name, default_setup)
+        await self._load_from_module_spec(spec, name, default_setup, setup_name)
 
     async def unload_extension(self, name: str, *, package: Optional[str] = None) -> None:
         """|coro|
@@ -1095,7 +1112,14 @@ class BotBase(GroupMixin[None]):
         await self._remove_module_references(lib.__name__)
         await self._call_module_finalizers(lib, name)
 
-    async def reload_extension(self, name: str, *, package: Optional[str] = None) -> None:
+    async def reload_extension(
+        self,
+        name: str,
+        *,
+        package: Optional[str] = None,
+        default_setup: Callable[[BotT], None] | None = None,
+        setup_name: str = "setup"
+    ) -> None:
         """|coro|
 
         Atomically reloads an extension.
@@ -1117,6 +1141,16 @@ class BotBase(GroupMixin[None]):
             Defaults to ``None``.
 
             .. versionadded:: 1.7
+        default_setup: Optional[Callable[[BotT], None]]
+            If no ``setup`` coroutine is found within the module, this will be
+            used instead, unless no function was given.
+            Defaults to ``None``.
+
+            .. versionadded:: 3.0.0
+        setup_name: :class:`str`
+            Name of the setup coroutine. Defaults to ``setup``.
+
+            .. versionadded:: 3.0.0
 
         Raises
         -------
@@ -1150,7 +1184,12 @@ class BotBase(GroupMixin[None]):
             # Unload and then load the module...
             await self._remove_module_references(lib.__name__)
             await self._call_module_finalizers(lib, name)
-            await self.load_extension(name)
+            await self.load_extension(
+                name,
+                package=package,
+                default_setup=default_setup,
+                setup_name=setup_name
+            )
         except Exception:
             # if the load failed, the remnants should have been
             # cleaned from the load_extension function call
